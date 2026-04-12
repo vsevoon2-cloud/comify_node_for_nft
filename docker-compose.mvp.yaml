@@ -85,15 +85,19 @@ services:
     gpus: all
     ports:
       - "8188:8188"
+    command: ["/bin/sh", "-lc", "/ainft_boot.sh && exec /start.sh"]
     environment:
       CLI_ARGS: "--listen 0.0.0.0 --port 8188"
       NVIDIA_VISIBLE_DEVICES: "all"
       NVIDIA_DRIVER_CAPABILITIES: "compute,utility"
       COMFYUI_INGEST_URL: ${COMFYUI_INGEST_URL:-http://execution-router:8080/v1/ingest/comfyui}
       COMFYUI_SHARED_DIR: ${COMFYUI_SHARED_DIR:-/comfyui}
+      COMFYUI_CUSTOM_NODES: ${COMFYUI_CUSTOM_NODES:-[]}
     volumes:
       - comfyui-data:/comfyui
+      - ./comfyui/ainft_boot.sh:/ainft_boot.sh:ro
       - ./comfyui/custom_nodes/ainft_saver:/comfyui/custom_nodes/ainft_saver:ro
+      - ./comfyui/models/controlnet:/models/controlnet
     restart: unless-stopped
 
 volumes:

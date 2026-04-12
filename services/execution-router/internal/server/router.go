@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 	"time"
 
@@ -135,12 +136,18 @@ func (r *Router) runPipelineWithBytes(ctx context.Context, req *executionv1.Gene
 	base := strings.TrimRight(r.cfg.PublicBaseURL, "/")
 	contentURI := fmt.Sprintf("%s/%s/%s", base, r.cfg.Bucket, objectName)
 
+	taggingDisabled := strings.TrimSpace(os.Getenv("TAGGING_DISABLED")) == "1"
 	tagCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 
-	tagResp, err := r.cfg.Tagger.GenerateTags(tagCtx, &taggingv1.GenerateTagsRequest{
-		Source: &taggingv1.GenerateTagsRequest_ImageBytes{ImageBytes: png},
-	})
+	var tagResp *taggingv1.GenerateTagsResponse
+	if taggingDisabled {
+		tagResp = nil
+	} else {
+		tagResp, err = r.cfg.Tagger.GenerateTags(tagCtx, &taggingv1.GenerateTagsRequest{
+			Source: &taggingv1.GenerateTagsRequest_ImageBytes{ImageBytes: png},
+		})
+	}
 	var initial []*metadatav1.TagInput
 	if err != nil {
 		log.Printf("tagging failed (continuing without auto tags): %v", err)

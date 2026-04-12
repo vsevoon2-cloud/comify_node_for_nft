@@ -179,6 +179,7 @@ print_summary() {
   if [[ "$COMFYUI_MODE" == "nvidia" ]]; then
     echo "ComfyUI UI:     http://localhost:8188"
   fi
+  echo "COMFYUI_CUSTOM_NODES: set in .env to auto-install/update repos at ComfyUI boot"
   echo
   echo "CLI:"
   echo "  $ROOT_DIR/.tools/bin/ai-nft list"

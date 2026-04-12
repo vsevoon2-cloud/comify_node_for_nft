@@ -178,6 +178,7 @@ Source of truth для конфигурации reveal (MVP+):
 - `ainft comfyui install <repo_url>` (пример: `ainft comfyui install https://github.com/user/nodes`)
   - установка кастомных нод репозитория в `custom_nodes/`
 - при старте контейнера: проверка/обновление репозиториев (аналогично `cm-cli update`)
+  - реализовано через `COMFYUI_CUSTOM_NODES` и boot-скрипт `comfyui/ainft_boot.sh`
 
 ### 9.3 Docker bootstrapping
 

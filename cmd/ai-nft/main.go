@@ -84,6 +84,10 @@ func main() {
 		if err := cmdGenerate(os.Args[2:]); err != nil {
 			fatal(err)
 		}
+	case "comfyui":
+		if err := cmdComfyUI(os.Args[2:]); err != nil {
+			fatal(err)
+		}
 	default:
 		usage()
 		os.Exit(2)
@@ -98,6 +102,7 @@ Commands:
   ai-nft generate --prompt "..." [--execution host:port] [--preferred openrouter|echo]
   ai-nft approve <asset_id> --by <operator> [--metadata host:port]
   ai-nft mint <asset_id> [--to 0x...] [--metadata host:port]
+  ai-nft comfyui install <repo_url> [--id repo-id] [--ref main] [--env .env]
 
 Environment (mint):
   PINATA_JWT
@@ -105,6 +110,139 @@ Environment (mint):
   OPERATOR_PRIVATE_KEY
   AINFT_CONTRACT_ADDRESS
 `)
+}
+
+func cmdComfyUI(args []string) error {
+	if len(args) < 1 {
+		return errors.New("usage: ai-nft comfyui <subcommand>")
+	}
+	switch args[0] {
+	case "install":
+		return cmdComfyUIInstall(args[1:])
+	default:
+		return fmt.Errorf("unknown comfyui subcommand: %s", args[0])
+	}
+}
+
+func cmdComfyUIInstall(args []string) error {
+	if len(args) < 1 {
+		return errors.New("usage: ai-nft comfyui install <repo_url> [--id repo-id] [--ref main] [--env .env]")
+	}
+	repoURL := strings.TrimSpace(args[0])
+	if repoURL == "" {
+		return errors.New("repo_url required")
+	}
+	id := ""
+	ref := "main"
+	envPath := ".env"
+	for i := 1; i < len(args); i++ {
+		switch args[i] {
+		case "--id":
+			i++
+			id = args[i]
+		case "--ref":
+			i++
+			ref = args[i]
+		case "--env":
+			i++
+			envPath = args[i]
+		default:
+			return fmt.Errorf("unknown arg: %s", args[i])
+		}
+	}
+	if id == "" {
+		id = deriveRepoID(repoURL)
+	}
+	entry := map[string]any{"id": id, "url": repoURL, "ref": ref, "update": true}
+	return upsertEnvJSONList(envPath, "COMFYUI_CUSTOM_NODES", entry, "id")
+}
+
+func deriveRepoID(url string) string {
+	url = strings.TrimSpace(url)
+	url = strings.TrimSuffix(url, "/")
+	name := url
+	if i := strings.LastIndex(url, "/"); i >= 0 {
+		name = url[i+1:]
+	}
+	name = strings.TrimSuffix(name, ".git")
+	if name == "" {
+		name = "repo"
+	}
+	return name
+}
+
+func upsertEnvJSONList(envPath, key string, entry map[string]any, idField string) error {
+	// Edits a dotenv-like file. Keeps other lines intact.
+	b, _ := os.ReadFile(envPath)
+	lines := strings.Split(string(b), "\n")
+
+	var list []any
+	foundKey := false
+	for i, ln := range lines {
+		trim := strings.TrimSpace(ln)
+		if trim == "" || strings.HasPrefix(trim, "#") {
+			continue
+		}
+		if !strings.HasPrefix(trim, key+"=") {
+			continue
+		}
+		foundKey = true
+		val := strings.TrimPrefix(trim, key+"=")
+		val = strings.TrimSpace(val)
+		// allow quoted
+		val = strings.Trim(val, "\"")
+		if val == "" {
+			list = []any{}
+		} else if err := json.Unmarshal([]byte(val), &list); err != nil {
+			return fmt.Errorf("%s: invalid JSON in %s: %v", key, envPath, err)
+		}
+		// Remove this line; we'll re-add at the end for simplicity.
+		lines[i] = ""
+		break
+	}
+	if list == nil {
+		list = []any{}
+	}
+
+	// Upsert by idField.
+	idVal, _ := entry[idField].(string)
+	if idVal == "" {
+		return errors.New("entry missing id")
+	}
+	replaced := false
+	for i := range list {
+		m, ok := list[i].(map[string]any)
+		if !ok {
+			continue
+		}
+		if s, _ := m[idField].(string); s == idVal {
+			list[i] = entry
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		list = append(list, entry)
+	}
+
+	raw, _ := json.Marshal(list)
+	out := make([]string, 0, len(lines)+3)
+	for _, ln := range lines {
+		if strings.TrimSpace(ln) == "" {
+			continue
+		}
+		out = append(out, ln)
+	}
+	if !foundKey {
+		out = append(out, "")
+	}
+	out = append(out, fmt.Sprintf("%s=%s", key, string(raw)))
+
+	if err := os.WriteFile(envPath, []byte(strings.Join(out, "\n")+"\n"), 0644); err != nil {
+		return err
+	}
+	fmt.Printf("%s updated in %s\n", key, envPath)
+	return nil
 }
 
 func fatal(err error) {

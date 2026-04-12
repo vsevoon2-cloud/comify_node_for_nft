@@ -46,6 +46,29 @@ Expected:
 - `HTTP/1.1 200 OK` if ComfyUI is up
 - `HTTP/1.1 503` if ComfyUI is down (expected in v3.2.1; no fallback)
 
+## 1.1 ComfyUI Custom Nodes Auto-Install (MVP+)
+
+ComfyUI container boot can auto-install/update custom nodes repos using `COMFYUI_CUSTOM_NODES`:
+
+In `.env` (JSON array):
+
+```env
+COMFYUI_CUSTOM_NODES=[{"id":"comfyui-manager","url":"https://github.com/ltdrdata/ComfyUI-Manager","ref":"main","update":true}]
+```
+
+Then restart ComfyUI:
+
+```powershell
+docker compose -f docker-compose.mvp.yaml --profile comfyui up -d --build comfyui
+docker compose -f docker-compose.mvp.yaml logs --tail 100 comfyui
+```
+
+You can also add a repo via CLI (writes into `.env`):
+
+```powershell
+.\.tools\bin\ai-nft.exe comfyui install https://github.com/user/nodes --id user-nodes --ref main --env .env
+```
+
 Reveal plan (deterministic zoom/crop from `provenance_hash`):
 
 ```powershell
@@ -138,6 +161,24 @@ Expected:
 - `AI-NFT Ingest Image` returns an `asset_id`
 - metadata `Asset` gets `content_uri` and `provenance_hash`
 - if you ran `AI-NFT Ingest Provenance`, `provenance_uri` is populated too
+
+### 3.1 ControlNet Provenance (MVP+)
+
+If you use ControlNet inputs (pose/depth/canny), add their hashes into provenance to strengthen proof-of-authorship.
+
+Suggested approach in ComfyUI:
+
+- Use `AI-NFT Image SHA256 (PNG)` on the ControlNet input image output.
+- Use `AI-NFT Provenance JSON` to build `provenance_json` including a `controlnet` array, e.g.:
+
+```json
+[
+  {"model":"controlnet-openpose-sdxl.safetensors","weight":1.0,"input_image_sha256":"<sha256>"},
+  {"model":"controlnet-depth-sdxl.safetensors","weight":0.8,"input_image_sha256":"<sha256>"}
+]
+```
+
+Then pass that provenance into `AI-NFT Ingest Image/Provenance`.
 
 ## 4) Verify via gRPC (grpcurl)
 

@@ -43,6 +43,23 @@ def _save_latent_pt(latent, out_path: Path) -> None:
     torch.save(latent, str(out_path))
 
 
+def _image_sha256_png(images) -> str:
+    import hashlib
+
+    buf = io.BytesIO()
+    t = images
+    if isinstance(t, (list, tuple)):
+        t = t[0]
+    if hasattr(t, "detach"):
+        t = t.detach().cpu()
+    if t.ndim == 4:
+        t = t[0]
+    arr = (t.numpy().clip(0.0, 1.0) * 255.0).astype(np.uint8)
+    img = Image.fromarray(arr, mode="RGB")
+    img.save(buf, format="PNG")
+    return hashlib.sha256(buf.getvalue()).hexdigest()
+
+
 def _load_provenance(provenance_json: str) -> dict:
     provenance_json = (provenance_json or "").strip()
     if not provenance_json:
@@ -232,6 +249,7 @@ NODE_CLASS_MAPPINGS = {
     "AINFTIngestFinalLatent": AINFTIngestFinalLatent,
     "AINFTIngestStepLatent": AINFTIngestStepLatent,
     "AINFTIngestProvenance": AINFTIngestProvenance,
+    "AINFTImageSHA256": None,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -239,5 +257,96 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "AINFTIngestFinalLatent": "AI-NFT Ingest Final Latent",
     "AINFTIngestStepLatent": "AI-NFT Ingest Step Latent",
     "AINFTIngestProvenance": "AI-NFT Ingest Provenance",
+    "AINFTImageSHA256": "AI-NFT Image SHA256 (PNG)",
 }
 
+
+class AINFTImageSHA256:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"images": ("IMAGE",)}}
+
+    RETURN_TYPES = ("STRING",)
+    RETURN_NAMES = ("sha256_hex",)
+    FUNCTION = "run"
+    CATEGORY = "AI_NFT"
+
+    def run(self, images):
+        return (_image_sha256_png(images),)
+
+
+class AINFTProvenanceJSON:
+    """
+    Convenience node to build provenance_json in a stable shape.
+
+    For multi-control ControlNet, pass a JSON array string in `controlnet_stack_json`, where each entry may include:
+      {"model":"...", "weight":1.0, "input_image_sha256":"..."}
+    """
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "checkpoint": ("STRING", {"default": ""}),
+                "seed": ("INT", {"default": 0, "min": 0, "max": 2**31 - 1}),
+                "steps": ("INT", {"default": 25, "min": 1, "max": 200}),
+                "cfg": ("FLOAT", {"default": 7.0, "min": 0.0, "max": 50.0}),
+                "sampler": ("STRING", {"default": "euler"}),
+                "scheduler": ("STRING", {"default": "normal"}),
+                "prompt": ("STRING", {"multiline": True, "default": ""}),
+            },
+            "optional": {
+                "negative_prompt": ("STRING", {"multiline": True, "default": ""}),
+                "loras_json": ("STRING", {"multiline": True, "default": "[]"}),
+                "controlnet_stack_json": ("STRING", {"multiline": True, "default": "[]"}),
+            },
+        }
+
+    RETURN_TYPES = ("STRING",)
+    RETURN_NAMES = ("provenance_json",)
+    FUNCTION = "run"
+    CATEGORY = "AI_NFT"
+
+    def run(
+        self,
+        checkpoint,
+        seed,
+        steps,
+        cfg,
+        sampler,
+        scheduler,
+        prompt,
+        negative_prompt="",
+        loras_json="[]",
+        controlnet_stack_json="[]",
+    ):
+        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        try:
+            loras = json.loads((loras_json or "[]").strip() or "[]")
+        except Exception:
+            loras = []
+        try:
+            cn = json.loads((controlnet_stack_json or "[]").strip() or "[]")
+        except Exception:
+            cn = []
+        prov = {
+            "checkpoint": (checkpoint or "").strip(),
+            "loras": loras if isinstance(loras, list) else [],
+            "seed": int(seed),
+            "steps": int(steps),
+            "cfg": float(cfg),
+            "sampler": (sampler or "").strip(),
+            "scheduler": (scheduler or "").strip(),
+            "prompt": (prompt or "").strip(),
+            "negative_prompt": (negative_prompt or "").strip(),
+            "timestamp": ts,
+        }
+        if isinstance(cn, list) and cn:
+            prov["controlnet"] = cn
+        return (json.dumps(prov, ensure_ascii=False),)
+
+
+NODE_CLASS_MAPPINGS["AINFTImageSHA256"] = AINFTImageSHA256
+NODE_CLASS_MAPPINGS["AINFTProvenanceJSON"] = AINFTProvenanceJSON
+
+NODE_DISPLAY_NAME_MAPPINGS["AINFTProvenanceJSON"] = "AI-NFT Provenance JSON"

@@ -8,3 +8,9 @@ __pycache__/
 desktop/node_modules/
 desktop/dist/
 desktop/src-tauri/target/
+
+# ComfyUI external repos/models are not committed
+comfyui/custom_nodes/_external/
+comfyui/custom_nodes/_external/**
+comfyui/models/
+comfyui/models/**
