@@ -1,0 +1,121 @@
+version: 1
+
+# This file is the configuration "hub" for ComfyUI ecosystem support (MVP+).
+# v3.2.1 does not require this file to run ingest, but we will use it to:
+# - bootstrap custom_nodes repos (COMFYUI_CUSTOM_NODES)
+# - define "modules" (workflow presets) for CLI-driven execution later
+# - standardize provenance extensions (ControlNet inputs, model hashes, etc.)
+
+comfyui:
+  # These are runtime settings; values are expected to come from env in Docker/CLI.
+  env:
+    base_url: COMFYUI_BASE_URL
+    ingest_url: COMFYUI_INGEST_URL
+    shared_dir: COMFYUI_SHARED_DIR
+
+  # Auto-install/update custom nodes repos on container boot (via future bootstrap script).
+  # Mirrors COMFYUI_CUSTOM_NODES env (JSON list).
+  custom_nodes:
+    repos:
+      # Example: ComfyUI Manager (optional, but typical).
+      - id: comfyui-manager
+        url: https://github.com/ltdrdata/ComfyUI-Manager
+        ref: main
+        update: true
+
+      # Example: user nodes repo.
+      # - id: user-nodes
+      #   url: https://github.com/user/nodes
+      #   ref: main
+      #   update: true
+
+  # Model directories expected to exist as volumes in Docker.
+  # (We will mount these paths later; for now they are "conventions".)
+  model_dirs:
+    controlnet: /models/controlnet
+    checkpoints: /models/checkpoints
+    loras: /models/loras
+
+# Deterministic reveal markup that does NOT change the final image.
+# This is meant for UI/display (e.g. "from fog" reveal), keyed by provenance_hash.
+reveal:
+  algo: ainft_reveal_v1
+  seed_source: provenance_hash
+  confirmations: [1, 25, 60, 90]
+  # visible_fraction = fraction of the final frame visible at this stage (1.0 = full image).
+  # Must be monotonic decreasing to create "zoom-in" effect to one focal point.
+  visible_fraction: [1.00, 0.70, 0.35, 0.15]
+
+# "Modules" are named presets describing which workflow + models + inputs are required.
+# They allow a future CLI to say: `ai-nft module use <id>`, and later `ai-nft generate --module <id> ...`.
+modules:
+  - id: txt2img_sdxl_min
+    title: "SDXL txt2img (minimal)"
+    kind: comfyui_workflow
+    status: draft
+    workflow:
+      # For UI-first mode this is informational; for API mode this becomes the JSON workflow to POST.
+      file: workflows/txt2img_sdxl_min.json
+      api_compatible: true
+    requires:
+      checkpoints:
+        - file: sdxl_base_1.0.safetensors
+          sha256: ""   # fill if you want provenance to record model hash
+      loras: []
+      custom_nodes: []
+    inputs:
+      prompt: { type: string }
+      negative_prompt: { type: string, optional: true }
+      seed: { type: int }
+      steps: { type: int }
+      cfg: { type: float }
+      sampler: { type: string }
+      scheduler: { type: string }
+    provenance:
+      include:
+        - checkpoint
+        - seed
+        - steps
+        - cfg
+        - sampler
+        - scheduler
+        - prompt
+        - negative_prompt
+
+  - id: txt2img_controlnet_pose_depth
+    title: "SDXL txt2img + ControlNet (pose + depth)"
+    kind: comfyui_workflow
+    status: draft
+    workflow:
+      file: workflows/txt2img_controlnet_pose_depth.json
+      api_compatible: true
+    requires:
+      checkpoints:
+        - file: sdxl_base_1.0.safetensors
+          sha256: ""
+      controlnet_models:
+        - id: openpose
+          file: controlnet-openpose-sdxl.safetensors
+          sha256: ""
+        - id: depth
+          file: controlnet-depth-sdxl.safetensors
+          sha256: ""
+      custom_nodes: []
+    controlnet_stack:
+      # Multi-control: multiple ControlNet models, each with its own image + weight.
+      # At execution time, `image_*` values are provided per request (file/uri), not stored here.
+      - id: openpose
+        weight: 1.0
+        image_role: pose
+        image_required: true
+      - id: depth
+        weight: 0.8
+        image_role: depth
+        image_required: true
+    provenance:
+      # ControlNet provenance extensions: record model id/file/hash + input image hash.
+      controlnet:
+        record_model_sha256: true
+        record_input_image_sha256: true
+        # Hash algorithm for control images. (MVP+: sha256 over exact bytes.)
+        input_hash_alg: sha256

@@ -1,0 +1,101 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ainft
+      POSTGRES_PASSWORD: ainft
+      POSTGRES_DB: ainft
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ainft -d ainft"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+
+  metadata:
+    build:
+      context: .
+      dockerfile: services/metadata/Dockerfile
+    environment:
+      DATABASE_URL: postgres://ainft:ainft@postgres:5432/ainft?sslmode=disable
+      GRPC_LISTEN: ":50052"
+    ports:
+      - "50052:50052"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  tagging:
+    build:
+      context: .
+      dockerfile: services/tagging-service/Dockerfile
+    environment:
+      GRPC_LISTEN: "0.0.0.0:50053"
+      FLORENCE_MODEL: "microsoft/Florence-2-base"
+      HF_HOME: /cache/hf
+    ports:
+      - "50053:50053"
+    volumes:
+      - hf-cache:/cache/hf
+
+  execution-router:
+    build:
+      context: .
+      dockerfile: services/execution-router/Dockerfile
+    environment:
+      GRPC_LISTEN: ":50051"
+      HTTP_LISTEN: ":8080"
+      METADATA_ADDR: metadata:50052
+      TAGGING_ADDR: tagging:50053
+      MINIO_ENDPOINT: minio:9000
+      MINIO_PUBLIC_BASE: http://localhost:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+      MINIO_BUCKET: assets
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-google/gemini-2.5-flash-image}
+      COMFYUI_BASE_URL: ${COMFYUI_BASE_URL:-http://comfyui:8188}
+      COMFYUI_SHARED_DIR: ${COMFYUI_SHARED_DIR:-/comfyui}
+    ports:
+      - "50051:50051"
+      - "8080:8080"
+    depends_on:
+      - postgres
+      - minio
+      - metadata
+      - tagging
+    volumes:
+      - comfyui-data:/comfyui:ro
+    restart: on-failure
+
+  comfyui:
+    image: comfyui/base:latest
+    profiles: ["comfyui"]
+    gpus: all
+    ports:
+      - "8188:8188"
+    environment:
+      CLI_ARGS: "--listen 0.0.0.0 --port 8188"
+      NVIDIA_VISIBLE_DEVICES: "all"
+      NVIDIA_DRIVER_CAPABILITIES: "compute,utility"
+      COMFYUI_INGEST_URL: ${COMFYUI_INGEST_URL:-http://execution-router:8080/v1/ingest/comfyui}
+      COMFYUI_SHARED_DIR: ${COMFYUI_SHARED_DIR:-/comfyui}
+    volumes:
+      - comfyui-data:/comfyui
+      - ./comfyui/custom_nodes/ainft_saver:/comfyui/custom_nodes/ainft_saver:ro
+    restart: unless-stopped
+
+volumes:
+  hf-cache:
+  comfyui-data:

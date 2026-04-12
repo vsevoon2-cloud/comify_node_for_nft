@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "AINFT Desktop",
+  "version": "0.1.0",
+  "identifier": "local.ainft.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "AINFT Desktop",
+        "width": 1100,
+        "height": 780,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' http://* https://* data: blob: asset: tauri:; connect-src ipc: http://ipc.localhost https://ipc.tauri.localhost tauri: asset: http://* https://* ws: wss:",
+      "capabilities": ["default"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "shortDescription": "AINFT MVP developer client",
+    "longDescription": "Desktop client for gRPC backend testing (Generate, metadata)."
+  }
+}

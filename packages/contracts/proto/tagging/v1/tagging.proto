@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package tagging.v1;
+
+option go_package = "ainft.local/contracts/gen/tagging/v1;taggingv1";
+
+service TaggingService {
+  rpc GenerateTags(GenerateTagsRequest) returns (GenerateTagsResponse);
+}
+
+message GenerateTagsRequest {
+  oneof source {
+    string image_uri = 1;
+    bytes image_bytes = 2;
+  }
+}
+
+message TagCandidate {
+  string value = 1;
+  double confidence = 2;
+}
+
+message GenerateTagsResponse {
+  repeated TagCandidate tags = 1;
+}

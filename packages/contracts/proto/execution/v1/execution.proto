@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package execution.v1;
+
+option go_package = "ainft.local/contracts/gen/execution/v1;executionv1";
+
+// ExecutionRouter accepts generation requests and runs the synchronous pipeline.
+service ExecutionRouter {
+  rpc Generate(GenerateRequest) returns (GenerateResponse);
+}
+
+enum GenerateMode {
+  GENERATE_MODE_UNSPECIFIED = 0;
+  GENERATE_MODE_API = 1;
+  GENERATE_MODE_AUTO = 2;
+}
+
+enum GenerateStatus {
+  GENERATE_STATUS_UNSPECIFIED = 0;
+  GENERATE_STATUS_COMPLETED = 1;
+  GENERATE_STATUS_FAILED = 2;
+}
+
+message GenerateRequest {
+  string prompt = 1;
+  GenerateMode mode = 2;
+  string preferred_provider = 3;
+  optional string negative_prompt = 4;
+}
+
+message GenerateResponse {
+  string task_id = 1;
+  string asset_id = 2;
+  GenerateStatus status = 3;
+  string content_uri = 4;
+  string provider_used = 5;
+  string model_used = 6;
+  string error_message = 7;
+}

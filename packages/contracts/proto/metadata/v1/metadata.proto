@@ -1,0 +1,251 @@
+syntax = "proto3";
+
+package metadata.v1;
+
+option go_package = "ainft.local/contracts/gen/metadata/v1;metadatav1";
+
+service MetadataService {
+  rpc CreateAsset(CreateAssetRequest) returns (CreateAssetResponse);
+  rpc UpsertAsset(UpsertAssetRequest) returns (UpsertAssetResponse);
+  rpc GetAsset(GetAssetRequest) returns (GetAssetResponse);
+  rpc ListAssets(ListAssetsRequest) returns (ListAssetsResponse);
+  rpc AddAnnotation(AddAnnotationRequest) returns (AddAnnotationResponse);
+  rpc AddTag(AddTagRequest) returns (AddTagResponse);
+  rpc ListAnnotations(ListAnnotationsRequest) returns (ListAnnotationsResponse);
+  rpc ListTags(ListTagsRequest) returns (ListTagsResponse);
+
+  // QC (manual operator decisions)
+  rpc ApproveAsset(ApproveAssetRequest) returns (ApproveAssetResponse);
+  rpc RejectAsset(RejectAssetRequest) returns (RejectAssetResponse);
+
+  // Ingest idempotency (ComfyUI -> factory)
+  rpc BeginIngest(BeginIngestRequest) returns (BeginIngestResponse);
+  rpc FinishIngest(FinishIngestRequest) returns (FinishIngestResponse);
+
+  // Web3 mint record persistence
+  rpc UpsertMintRecord(UpsertMintRecordRequest) returns (UpsertMintRecordResponse);
+  rpc GetMintRecord(GetMintRecordRequest) returns (GetMintRecordResponse);
+}
+
+enum SourceType {
+  SOURCE_TYPE_UNSPECIFIED = 0;
+  SOURCE_TYPE_API = 1;
+  SOURCE_TYPE_MOCK = 2;
+}
+
+enum AssetStatus {
+  ASSET_STATUS_UNSPECIFIED = 0;
+  ASSET_STATUS_PENDING = 1;
+  ASSET_STATUS_COMPLETED = 2;
+  ASSET_STATUS_FAILED = 3;
+}
+
+enum TagSource {
+  TAG_SOURCE_UNSPECIFIED = 0;
+  TAG_SOURCE_AUTO = 1;
+  TAG_SOURCE_MANUAL = 2;
+}
+
+enum QCStatus {
+  QC_STATUS_UNSPECIFIED = 0;
+  QC_STATUS_PENDING = 1;
+  QC_STATUS_APPROVED = 2;
+  QC_STATUS_REJECTED = 3;
+}
+
+enum IngestKind {
+  INGEST_KIND_UNSPECIFIED = 0;
+  INGEST_KIND_IMAGE = 1;
+  INGEST_KIND_FINAL_LATENT = 2;
+  INGEST_KIND_STEP_LATENT = 3;
+  INGEST_KIND_PROVENANCE = 4;
+}
+
+message Asset {
+  string id = 1;
+  string prompt = 2;
+  string content_uri = 3;
+  SourceType source_type = 4;
+  string provider = 5;
+  string model = 6;
+  AssetStatus status = 7;
+  string created_at = 8; // RFC3339 UTC
+
+  // v3.2.1: QC + provenance + extra artifacts
+  QCStatus qc_status = 9;
+  string provenance_hash = 10; // 0x-prefixed keccak256(bytes(JCS(provenance_json)))
+  string provenance_uri = 11;  // MinIO/S3 URI; after publish may become ipfs://...
+  string final_latent_uri = 12;
+  string step_latents_prefix_uri = 13;
+  string workflow_uri = 14; // optional (MVP+)
+}
+
+message Tag {
+  string id = 1;
+  string asset_id = 2;
+  string value = 3;
+  double confidence = 4;
+  TagSource source = 5;
+}
+
+message Annotation {
+  string id = 1;
+  string asset_id = 2;
+  string type = 3;
+  string text = 4;
+  string created_by = 5;
+  string created_at = 6; // RFC3339 UTC
+}
+
+message CreateAssetRequest {
+  Asset asset = 1;
+  repeated TagInput initial_tags = 2;
+}
+
+message UpsertAssetRequest {
+  Asset asset = 1;
+}
+
+message UpsertAssetResponse {
+  Asset asset = 1;
+}
+
+message TagInput {
+  string value = 1;
+  double confidence = 2;
+  TagSource source = 3;
+}
+
+message CreateAssetResponse {
+  Asset asset = 1;
+}
+
+message GetAssetRequest {
+  string asset_id = 1;
+}
+
+message GetAssetResponse {
+  Asset asset = 1;
+  repeated Tag tags = 2;
+  repeated Annotation annotations = 3;
+}
+
+message ListAssetsRequest {
+  int32 limit = 1;
+  string page_token = 2;
+}
+
+message ListAssetsResponse {
+  repeated Asset assets = 1;
+  string next_page_token = 2;
+}
+
+message AddAnnotationRequest {
+  string asset_id = 1;
+  string type = 2;
+  string text = 3;
+  string created_by = 4;
+}
+
+message AddAnnotationResponse {
+  Annotation annotation = 1;
+}
+
+message AddTagRequest {
+  string asset_id = 1;
+  string value = 2;
+  double confidence = 3;
+  TagSource source = 4;
+}
+
+message AddTagResponse {
+  Tag tag = 1;
+}
+
+message ListAnnotationsRequest {
+  string asset_id = 1;
+}
+
+message ListAnnotationsResponse {
+  repeated Annotation annotations = 1;
+}
+
+message ListTagsRequest {
+  string asset_id = 1;
+}
+
+message ListTagsResponse {
+  repeated Tag tags = 1;
+}
+
+message ApproveAssetRequest {
+  string asset_id = 1;
+  string approved_by = 2;
+}
+
+message ApproveAssetResponse {
+  Asset asset = 1;
+}
+
+message RejectAssetRequest {
+  string asset_id = 1;
+  string rejected_by = 2;
+  string reason = 3;
+}
+
+message RejectAssetResponse {
+  Asset asset = 1;
+}
+
+message BeginIngestRequest {
+  string task_id = 1;
+  string asset_id = 2;
+  IngestKind kind = 3;
+}
+
+message BeginIngestResponse {
+  bool should_process = 1;
+  string status = 2; // OK | DUPLICATE
+}
+
+message FinishIngestRequest {
+  string task_id = 1;
+  string asset_id = 2;
+  IngestKind kind = 3;
+  bool success = 4;
+  string object_uri = 5;
+  string provenance_hash = 6;
+  string error_message = 7;
+}
+
+message FinishIngestResponse {
+  string status = 1; // OK
+}
+
+message MintRecord {
+  string asset_id = 1;
+  int32 chain_id = 2;
+  string contract = 3;
+  string tx_hash = 4;
+  string token_id = 5;
+  string token_uri = 6;
+  string provenance_cid = 7;
+  string metadata_cid = 8;
+  string minted_at = 9; // RFC3339 UTC
+}
+
+message UpsertMintRecordRequest {
+  MintRecord record = 1;
+}
+
+message UpsertMintRecordResponse {
+  MintRecord record = 1;
+}
+
+message GetMintRecordRequest {
+  string asset_id = 1;
+}
+
+message GetMintRecordResponse {
+  MintRecord record = 1;
+}

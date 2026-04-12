@@ -1,0 +1,11 @@
+grpcio>=1.80.0
+grpcio-tools>=1.80.0
+protobuf>=5.0.0
+torch
+transformers>=4.40.0
+accelerate
+Pillow>=10.0.0
+requests>=2.31.0
+einops
+timm
+safetensors
