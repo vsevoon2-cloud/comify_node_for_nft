@@ -3,7 +3,8 @@ set -eu
 
 # ComfyUI bootstrap for v3.2.1+
 # - installs/updates custom nodes repositories listed in COMFYUI_CUSTOM_NODES (JSON array)
-# - ensures model dirs exist (e.g. /models/controlnet)
+# - keeps installs persistent inside the comfyui-data volume
+# - ensures shared dirs exist (outputs, caches, etc)
 #
 # Expected COMFYUI_CUSTOM_NODES entry shape:
 #   [{"id":"repo-id","url":"https://github.com/user/repo","ref":"main","update":true}, ...]
@@ -12,16 +13,24 @@ set -eu
 # - This runs inside the container before /start.sh.
 # - Repos are cloned into /comfyui/custom_nodes/<id> (inside the comfyui-data volume).
 
-ROOT="/comfyui/custom_nodes"
+# Image scans nodes from /workspace/custom_nodes (see ComfyUI logs).
+# Persist installed repos in the volume and symlink into the scan dir.
+SCAN_ROOT="/workspace/custom_nodes"
+VOLUME_ROOT="/comfyui/custom_nodes"
 NODES_JSON="${COMFYUI_CUSTOM_NODES:-[]}"
 
-mkdir -p "$ROOT"
-mkdir -p /models/controlnet || true
+mkdir -p "$SCAN_ROOT" "$VOLUME_ROOT"
+mkdir -p /comfyui/output/ainft || true
+mkdir -p /comfyui/hf-cache /comfyui/torch-cache || true
+mkdir -p /comfyui/tmp /comfyui/aux_ckpts || true
+mkdir -p /workspace/models/controlnet || true
 
+export SCAN_ROOT VOLUME_ROOT NODES_JSON
 python3 - <<'PY'
 import json, os, subprocess, sys
 
-root = os.environ.get("ROOT", "/comfyui/custom_nodes")
+scan_root = os.environ.get("SCAN_ROOT", "/workspace/custom_nodes")
+root = os.environ.get("VOLUME_ROOT", "/comfyui/custom_nodes")
 raw = os.environ.get("NODES_JSON", "[]").strip()
 
 def run(cmd, cwd=None):
@@ -71,6 +80,14 @@ for entry in data:
     else:
         print(f"[ainft_boot] keeping {dest} (update=false)")
 
+    # Ensure ComfyUI can see it.
+    link = os.path.join(scan_root, rid)
+    if not os.path.exists(link):
+        try:
+            os.symlink(dest, link)
+            print(f"[ainft_boot] linked {link} -> {dest}")
+        except Exception as e:
+            print(f"[ainft_boot] WARN: failed to symlink {link} -> {dest}: {e}", file=sys.stderr)
+
 print("[ainft_boot] done")
 PY
-

@@ -87,17 +87,27 @@ services:
       - "8188:8188"
     command: ["/bin/sh", "-lc", "/ainft_boot.sh && exec /start.sh"]
     environment:
-      CLI_ARGS: "--listen 0.0.0.0 --port 8188"
+      CLI_ARGS: ${COMFYUI_CLI_ARGS:---listen 0.0.0.0 --port 8188}
       NVIDIA_VISIBLE_DEVICES: "all"
       NVIDIA_DRIVER_CAPABILITIES: "compute,utility"
       COMFYUI_INGEST_URL: ${COMFYUI_INGEST_URL:-http://execution-router:8080/v1/ingest/comfyui}
       COMFYUI_SHARED_DIR: ${COMFYUI_SHARED_DIR:-/comfyui}
       COMFYUI_CUSTOM_NODES: ${COMFYUI_CUSTOM_NODES:-[]}
+      HF_HOME: ${COMFYUI_HF_HOME:-/comfyui/hf-cache}
+      HUGGINGFACE_HUB_CACHE: ${COMFYUI_HF_HOME:-/comfyui/hf-cache}/hub
+      TRANSFORMERS_CACHE: ${COMFYUI_HF_HOME:-/comfyui/hf-cache}/transformers
+      TORCH_HOME: ${COMFYUI_TORCH_HOME:-/comfyui/torch-cache}
+      # comfyui_controlnet_aux caches annotator weights via these envs (otherwise it uses /tmp and repo-local ckpts)
+      AUX_TEMP_DIR: ${AUX_TEMP_DIR:-/comfyui/tmp}
+      AUX_ANNOTATOR_CKPTS_PATH: ${AUX_ANNOTATOR_CKPTS_PATH:-/comfyui/aux_ckpts}
+      AUX_USE_SYMLINKS: ${AUX_USE_SYMLINKS:-False}
     volumes:
       - comfyui-data:/comfyui
       - ./comfyui/ainft_boot.sh:/ainft_boot.sh:ro
-      - ./comfyui/custom_nodes/ainft_saver:/comfyui/custom_nodes/ainft_saver:ro
-      - ./comfyui/models/controlnet:/models/controlnet
+      # ComfyUI scans custom nodes from /workspace/custom_nodes (per image logs).
+      - ./comfyui/custom_nodes/ainft_saver:/workspace/custom_nodes/ainft_saver:ro
+      # Keep ControlNet weights on the host repo (portable), in the path ComfyUI actually loads from.
+      - ./comfyui/models/controlnet:/workspace/models/controlnet
     restart: unless-stopped
 
 volumes:

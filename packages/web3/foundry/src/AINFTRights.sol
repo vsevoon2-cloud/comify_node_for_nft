@@ -13,6 +13,8 @@ contract AINFTRights {
     event ApprovalForAll(address indexed owner, address indexed operator, bool approved);
 
     event Minted(uint256 indexed tokenId, address indexed to, string assetId, bytes32 provenanceHash, string tokenURI);
+    event CommitStarted(bytes32 indexed commit, address indexed operator, uint256 blockNumber, uint256 timestamp);
+    event MintedWithCommit(uint256 indexed tokenId, address indexed to, bytes32 indexed commit, string assetId, bytes32 provenanceHash, string tokenURI);
 
     string public name;
     string public symbol;
@@ -30,6 +32,12 @@ contract AINFTRights {
     // v3.2.1 requirements:
     mapping(uint256 => string) public assetIdOf;
     mapping(uint256 => bytes32) public provenanceHashOf;
+
+    // Commit-start (v0): on-chain anchor for an off-chain session/provenance commitment.
+    mapping(bytes32 => uint256) public commitBlockOf;      // 0 means absent
+    mapping(bytes32 => uint256) public commitTimestampOf;  // 0 means absent
+    mapping(bytes32 => bool) public commitUsed;
+    mapping(uint256 => bytes32) public commitOfToken;
 
     modifier onlyOwner() {
         require(msg.sender == owner, "only owner");
@@ -112,6 +120,33 @@ contract AINFTRights {
     }
 
     function mint(address to, string memory assetId, bytes32 provenanceHash, string memory tokenURI_) external onlyOwner returns (uint256 tokenId) {
+        tokenId = _mintInternal(to, assetId, provenanceHash, tokenURI_);
+    }
+
+    /// @notice Commit-start anchor. Commit can be keccak256 of (session_id / source_frame_sha256 / operator / salt).
+    function commitStart(bytes32 commit) external onlyOwner {
+        require(commit != bytes32(0), "zero commit");
+        require(commitBlockOf[commit] == 0, "commit exists");
+        commitBlockOf[commit] = block.number;
+        commitTimestampOf[commit] = block.timestamp;
+        emit CommitStarted(commit, msg.sender, block.number, block.timestamp);
+    }
+
+    /// @notice Mint that references an earlier commitStart(commit). Enforces 1:1 commit usage.
+    function mintWithCommit(address to, string memory assetId, bytes32 provenanceHash, string memory tokenURI_, bytes32 commit)
+        external
+        onlyOwner
+        returns (uint256 tokenId)
+    {
+        require(commitBlockOf[commit] != 0, "missing commit");
+        require(!commitUsed[commit], "commit used");
+        commitUsed[commit] = true;
+        tokenId = _mintInternal(to, assetId, provenanceHash, tokenURI_);
+        commitOfToken[tokenId] = commit;
+        emit MintedWithCommit(tokenId, to, commit, assetId, provenanceHash, tokenURI_);
+    }
+
+    function _mintInternal(address to, string memory assetId, bytes32 provenanceHash, string memory tokenURI_) internal returns (uint256 tokenId) {
         require(to != address(0), "zero to");
         tokenId = nextTokenId;
         nextTokenId = tokenId + 1;
@@ -139,4 +174,3 @@ contract AINFTRights {
             _tokenApprovals[tokenId] == spender);
     }
 }
-

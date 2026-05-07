@@ -162,6 +162,37 @@ Expected:
 - metadata `Asset` gets `content_uri` and `provenance_hash`
 - if you ran `AI-NFT Ingest Provenance`, `provenance_uri` is populated too
 
+## 3.2 SceneCard (Subtitles + Scene Meta) via API (No Clicks)
+
+This runs a full pipeline using ComfyUI API `POST /prompt` and our nodes:
+
+- preprocess pose/canny/depth (for hashing + provenance)
+- generate SD1.5 image (no ControlNet applied yet in this template)
+- render subtitles bar
+- ingest image + provenance
+
+Prereqs:
+- ComfyUI is up on `http://127.0.0.1:8188` (use `.\scripts\dev-up-comfyui-safe.ps1` if it dies on low RAM)
+
+Run:
+
+```powershell
+.\scripts\scenecard_run_sd15.ps1 `
+  -ScreenshotPath .\some\frame.png `
+  -SubtitleText "— Короче, бабки к вторнику, блядь.`n— Ты охуел? Это нереально."
+```
+
+Optional scene meta:
+
+```powershell
+$meta = '{\"source_series\":\"Patriot\",\"season\":1,\"episode\":4,\"timestamp\":\"00:12:34\",\"artist_note\":\"pool guitar\"}'
+.\scripts\scenecard_run_sd15.ps1 -ScreenshotPath .\some\frame.png -SubtitleText "..." -SceneMetaJson $meta
+```
+
+Expected:
+- script prints `asset_id` (best-effort)
+- `ai-nft list` shows a new asset with `provider=comfyui`, `content_uri`, `provenance_hash`, `provenance_uri`
+
 ### 3.1 ControlNet Provenance (MVP+)
 
 If you use ControlNet inputs (pose/depth/canny), add their hashes into provenance to strengthen proof-of-authorship.
@@ -237,7 +268,10 @@ Run:
 
 ```powershell
 .\.tools\bin\ai-nft.exe approve ASSET_ID --by dev@local
-.\.tools\bin\ai-nft.exe mint ASSET_ID
+
+# Optional stronger proof: commit-start anchor, then mintWithCommit.
+.\.tools\bin\ai-nft.exe commit-start --commit 0x...
+.\.tools\bin\ai-nft.exe mint ASSET_ID --commit 0x...
 ```
 
 Expected:

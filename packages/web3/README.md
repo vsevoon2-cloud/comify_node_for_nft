@@ -48,6 +48,12 @@ AINFT_CONTRACT_ADDRESS=0x...
 
 ```bash
 ai-nft approve <asset_id> --by dev@local
-ai-nft mint <asset_id>
-```
 
+# Optional (stronger proof): commit-start anchor on-chain.
+# commit is a bytes32 you derive off-chain (e.g. keccak256(session_id|source_frame_sha256|salt)).
+ai-nft commit-start --commit 0x...
+
+# Mint, optionally linking the commit (and optionally auto-sending commitStart right before mint for testing).
+ai-nft mint <asset_id> --commit 0x...
+ai-nft mint <asset_id> --commit 0x... --commit-start
+```

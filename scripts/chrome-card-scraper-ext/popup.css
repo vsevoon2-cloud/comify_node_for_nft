@@ -1,0 +1,55 @@
+body {
+  margin: 0;
+  font: 12px/1.35 system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+  color: #111;
+}
+.wrap {
+  width: 360px;
+  padding: 10px;
+}
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.btn {
+  appearance: none;
+  border: 1px solid #c9c9c9;
+  background: #fff;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.btn-primary {
+  border-color: #1456ff;
+  background: #1456ff;
+  color: #fff;
+}
+.btn-ghost {
+  border-color: transparent;
+  background: #f2f2f2;
+}
+.status {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f2f2f2;
+  color: #444;
+}
+.logs {
+  margin: 0;
+  border: 1px solid #e4e4e4;
+  border-radius: 8px;
+  padding: 8px;
+  height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  background: #0b1020;
+  color: #d7e0ff;
+}
+

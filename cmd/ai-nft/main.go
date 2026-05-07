@@ -44,13 +44,23 @@ const (
 	pinataJSONURL      = "https://api.pinata.cloud/pinning/pinJSONToIPFS"
 )
 
-// Minimal ABI for AINFTRights.mint(to, assetId, provenanceHash, tokenURI) + Minted event.
+// Minimal ABI for AINFTRights commit-start + mint + events.
 const ainftRightsABI = `[
+  {"type":"function","name":"commitStart","stateMutability":"nonpayable","inputs":[
+    {"name":"commit","type":"bytes32"}
+  ],"outputs":[]},
   {"type":"function","name":"mint","stateMutability":"nonpayable","inputs":[
     {"name":"to","type":"address"},
     {"name":"assetId","type":"string"},
     {"name":"provenanceHash","type":"bytes32"},
     {"name":"tokenURI_","type":"string"}
+  ],"outputs":[{"name":"tokenId","type":"uint256"}]},
+  {"type":"function","name":"mintWithCommit","stateMutability":"nonpayable","inputs":[
+    {"name":"to","type":"address"},
+    {"name":"assetId","type":"string"},
+    {"name":"provenanceHash","type":"bytes32"},
+    {"name":"tokenURI_","type":"string"},
+    {"name":"commit","type":"bytes32"}
   ],"outputs":[{"name":"tokenId","type":"uint256"}]},
   {"type":"event","name":"Minted","inputs":[
     {"indexed":true,"name":"tokenId","type":"uint256"},
@@ -80,6 +90,10 @@ func main() {
 		if err := cmdMint(os.Args[2:]); err != nil {
 			fatal(err)
 		}
+	case "commit-start":
+		if err := cmdCommitStart(os.Args[2:]); err != nil {
+			fatal(err)
+		}
 	case "generate":
 		if err := cmdGenerate(os.Args[2:]); err != nil {
 			fatal(err)
@@ -95,13 +109,14 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, `ai-nft (v3.2.1)
+	fmt.Fprint(os.Stderr, `ai-nft (v3.2.1)
 
 Commands:
   ai-nft list [--metadata host:port] [--limit N]
   ai-nft generate --prompt "..." [--execution host:port] [--preferred openrouter|echo]
   ai-nft approve <asset_id> --by <operator> [--metadata host:port]
-  ai-nft mint <asset_id> [--to 0x...] [--metadata host:port]
+  ai-nft commit-start --commit 0x...
+  ai-nft mint <asset_id> [--to 0x...] [--commit 0x...] [--commit-start] [--metadata host:port]
   ai-nft comfyui install <repo_url> [--id repo-id] [--ref main] [--env .env]
 
 Environment (mint):
@@ -377,11 +392,13 @@ func cmdApprove(args []string) error {
 
 func cmdMint(args []string) error {
 	if len(args) < 1 {
-		return errors.New("usage: ai-nft mint <asset_id> [--to 0x...]")
+		return errors.New("usage: ai-nft mint <asset_id> [--to 0x...] [--commit 0x...] [--commit-start]")
 	}
 	assetID := args[0]
 	metaAddr := defaultMetadataAddr
 	toAddr := ""
+	commitHex := ""
+	doCommitStart := false
 	for i := 1; i < len(args); i++ {
 		switch args[i] {
 		case "--metadata":
@@ -390,6 +407,11 @@ func cmdMint(args []string) error {
 		case "--to":
 			i++
 			toAddr = args[i]
+		case "--commit":
+			i++
+			commitHex = args[i]
+		case "--commit-start":
+			doCommitStart = true
 		default:
 			return fmt.Errorf("unknown arg: %s", args[i])
 		}
@@ -470,7 +492,7 @@ func cmdMint(args []string) error {
 	}
 
 	contractAddr := common.HexToAddress(contractAddrHex)
-	txHash, tokenID, err := mintOnBaseSepolia(ctx, rpcURL, priv, contractAddr, to, assetID, got.Asset.ProvenanceHash, tokenURI)
+	txHash, tokenID, err := mintOnBaseSepolia(ctx, rpcURL, priv, contractAddr, to, assetID, got.Asset.ProvenanceHash, tokenURI, commitHex, doCommitStart)
 	if err != nil {
 		return err
 	}
@@ -504,6 +526,76 @@ func cmdMint(args []string) error {
 		"provenance_cid": provCID,
 		"metadata_cid":   metaCID,
 	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(out)
+}
+
+func cmdCommitStart(args []string) error {
+	commitHex := ""
+	rpcURL := strings.TrimSpace(os.Getenv("BASE_SEPOLIA_RPC_URL"))
+	privKeyHex := strings.TrimSpace(os.Getenv("OPERATOR_PRIVATE_KEY"))
+	contractAddrHex := strings.TrimSpace(os.Getenv("AINFT_CONTRACT_ADDRESS"))
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--commit":
+			i++
+			commitHex = args[i]
+		case "--rpc-url":
+			i++
+			rpcURL = args[i]
+		case "--private-key":
+			i++
+			privKeyHex = args[i]
+		case "--contract":
+			i++
+			contractAddrHex = args[i]
+		default:
+			return fmt.Errorf("unknown arg: %s", args[i])
+		}
+	}
+	if strings.TrimSpace(commitHex) == "" {
+		return errors.New("usage: ai-nft commit-start --commit 0x... [--rpc-url ...] [--private-key 0x...] [--contract 0x...]")
+	}
+	if rpcURL == "" || privKeyHex == "" || contractAddrHex == "" {
+		return errors.New("BASE_SEPOLIA_RPC_URL, OPERATOR_PRIVATE_KEY, AINFT_CONTRACT_ADDRESS must be set (or passed via flags)")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	client, err := ethclient.DialContext(ctx, rpcURL)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+
+	chainID, err := client.ChainID(ctx)
+	if err != nil {
+		return err
+	}
+	if chainID.Int64() != baseSepoliaChainID {
+		return fmt.Errorf("unexpected chain_id: %d (expected %d)", chainID.Int64(), baseSepoliaChainID)
+	}
+
+	privKeyHex = strings.TrimPrefix(privKeyHex, "0x")
+	priv, err := crypto.HexToECDSA(privKeyHex)
+	if err != nil {
+		return err
+	}
+	parsed, err := abi.JSON(strings.NewReader(ainftRightsABI))
+	if err != nil {
+		return err
+	}
+	commit, err := parseBytes32(commitHex)
+	if err != nil {
+		return err
+	}
+	contractAddr := common.HexToAddress(contractAddrHex)
+	txHash, _, err := sendTx(ctx, client, parsed, chainID, priv, contractAddr, "commitStart", []any{commit})
+	if err != nil {
+		return err
+	}
+	out := map[string]any{"chain_id": baseSepoliaChainID, "contract": contractAddrHex, "commit": commitHex, "tx_hash": txHash}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetEscapeHTML(false)
 	return enc.Encode(out)
@@ -732,7 +824,7 @@ func round(x float64) float64 {
 	return float64(int64(x + 0.5))
 }
 
-func mintOnBaseSepolia(ctx context.Context, rpcURL string, priv *ecdsa.PrivateKey, contract common.Address, to common.Address, assetID, provHashHex, tokenURI string) (txHash string, tokenID string, err error) {
+func mintOnBaseSepolia(ctx context.Context, rpcURL string, priv *ecdsa.PrivateKey, contract common.Address, to common.Address, assetID, provHashHex, tokenURI string, commitHex string, doCommitStart bool) (txHash string, tokenID string, err error) {
 	client, err := ethclient.DialContext(ctx, rpcURL)
 	if err != nil {
 		return "", "", err
@@ -747,12 +839,6 @@ func mintOnBaseSepolia(ctx context.Context, rpcURL string, priv *ecdsa.PrivateKe
 		return "", "", fmt.Errorf("unexpected chain_id: %d (expected %d)", chainID.Int64(), baseSepoliaChainID)
 	}
 
-	from := crypto.PubkeyToAddress(priv.PublicKey)
-	nonce, err := client.PendingNonceAt(ctx, from)
-	if err != nil {
-		return "", "", err
-	}
-
 	parsed, err := abi.JSON(strings.NewReader(ainftRightsABI))
 	if err != nil {
 		return "", "", err
@@ -762,12 +848,35 @@ func mintOnBaseSepolia(ctx context.Context, rpcURL string, priv *ecdsa.PrivateKe
 	if err != nil {
 		return "", "", err
 	}
-	data, err := parsed.Pack("mint", to, assetID, provHash, tokenURI)
+	commitHex = strings.TrimSpace(commitHex)
+	if commitHex != "" {
+		commit, err := parseBytes32(commitHex)
+		if err != nil {
+			return "", "", err
+		}
+		if doCommitStart {
+			if _, _, err := sendTx(ctx, client, parsed, chainID, priv, contract, "commitStart", []any{commit}); err != nil {
+				return "", "", err
+			}
+		}
+		return sendTx(ctx, client, parsed, chainID, priv, contract, "mintWithCommit", []any{to, assetID, provHash, tokenURI, commit})
+	}
+
+	return sendTx(ctx, client, parsed, chainID, priv, contract, "mint", []any{to, assetID, provHash, tokenURI})
+}
+
+func sendTx(ctx context.Context, client *ethclient.Client, parsed abi.ABI, chainID *big.Int, priv *ecdsa.PrivateKey, contract common.Address, method string, args []any) (txHash string, tokenID string, err error) {
+	data, err := parsed.Pack(method, args...)
 	if err != nil {
 		return "", "", err
 	}
 
-	// Gas estimation and EIP-1559 fee defaults.
+	from := crypto.PubkeyToAddress(priv.PublicKey)
+	nonce, err := client.PendingNonceAt(ctx, from)
+	if err != nil {
+		return "", "", err
+	}
+
 	msg := ethereumCallMsg(from, contract, data)
 	gasLimit, err := client.EstimateGas(ctx, msg)
 	if err != nil {
@@ -809,21 +918,21 @@ func mintOnBaseSepolia(ctx context.Context, rpcURL string, priv *ecdsa.PrivateKe
 		return signed.Hash().Hex(), "", errors.New("tx reverted")
 	}
 
-	tokenID = ""
-	mintedEv := parsed.Events["Minted"]
-	for _, lg := range receipt.Logs {
-		if lg.Address != contract || len(lg.Topics) == 0 || lg.Topics[0] != mintedEv.ID {
-			continue
-		}
-		// tokenId is indexed topic[1]
-		if len(lg.Topics) >= 2 {
-			tokenID = lg.Topics[1].Big().String()
-			break
+	// Token id only exists for mint events; for commitStart this will remain "unknown".
+	tokenID = "unknown"
+	mintedEv, ok := parsed.Events["Minted"]
+	if ok {
+		for _, lg := range receipt.Logs {
+			if lg.Address != contract || len(lg.Topics) == 0 || lg.Topics[0] != mintedEv.ID {
+				continue
+			}
+			if len(lg.Topics) >= 2 {
+				tokenID = lg.Topics[1].Big().String()
+				break
+			}
 		}
 	}
-	if tokenID == "" {
-		tokenID = "unknown"
-	}
+
 	return signed.Hash().Hex(), tokenID, nil
 }
 

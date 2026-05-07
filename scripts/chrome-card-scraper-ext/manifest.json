@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Card Image Scraper (Debug)",
+  "version": "0.1.0",
+  "description": "Scrape .card-div images from the current tab with debug logs and save via downloads.",
+  "action": {
+    "default_title": "Card Scraper",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": ["activeTab", "scripting", "downloads", "storage"],
+  "host_permissions": ["http://*/*", "https://*/*"]
+}
+

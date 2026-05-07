@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .env
 .env.*
+backup/
 
 desktop/node_modules/
 desktop/dist/
@@ -14,3 +15,10 @@ comfyui/custom_nodes/_external/
 comfyui/custom_nodes/_external/**
 comfyui/models/
 comfyui/models/**
+comfyui/workflows/
+comfyui/workflows/**
+
+# local artifacts / big blobs
+MATERIAL LOAD/
+MATERIAL LOAD/**
+.tmp_object_info*.json

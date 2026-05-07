@@ -15,6 +15,20 @@ Edit `.env.bundle` and put your API keys there.
 
 If you want to ship live keys, keep `.env.bundle` in the copied folder.
 
+### Optional: Ship Current State (DB + MinIO + ComfyUI volumes)
+
+If you want the target machine to continue **from the exact current state** (assets/QC/mint records), create a stateful zip on Windows:
+
+```powershell
+cd C:\NOSYS-WORK\change0-0-1
+.\scripts\windows_pack_with_state.ps1
+```
+
+This creates `..\change0-0-1-with-state.zip` and includes `backup/` with:
+- `ainft.sql` (Postgres dump)
+- `minio-data/` (MinIO objects)
+- `comfyui-data.tgz` and `hf-cache.tgz` (named volumes)
+
 ## 2) On target macOS machine (one command)
 
 ```bash
@@ -91,4 +105,13 @@ Use `COMFYUI_MODE=nvidia` only if Docker NVIDIA passthrough is actually availabl
 
 ```bash
 bash scripts/dev-down.sh
+```
+
+## 7) Restore Shipped State (macOS)
+
+If you copied the **stateful zip** to the Mac, unzip it and run:
+
+```bash
+cd /path/to/change0-0-1
+bash scripts/macos_restore_state.sh
 ```
